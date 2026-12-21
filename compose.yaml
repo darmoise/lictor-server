@@ -1,0 +1,23 @@
+name: lictor
+services:
+  lictor:
+    image: ${LICTOR_IMAGE:-ghcr.io/darmoise/lictor-server}:${LICTOR_VERSION:?set LICTOR_VERSION to a concrete release tag}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      LICTOR_ADDR: "0.0.0.0:8080"
+      LICTOR_DB: /data/lictor.db
+      LICTOR_TRUSTED_PROXY: ${LICTOR_TRUSTED_PROXY:-true}
+    ports:
+      - "127.0.0.1:${LICTOR_PORT:-8080}:8080"
+    volumes:
+      - lictor-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  lictor-data:
+    name: lictor-data

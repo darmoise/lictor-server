@@ -1,0 +1,11 @@
+{{define "title"}}Проверьте адрес{{end}}
+{{define "content"}}
+<section data-page="flow_confirm_email">
+<h1>Проверьте адрес</h1>
+<p>Чек и код придут на <strong>{{.Email}}</strong>. Верно?</p>
+<form method="post" action="{{.PayAction}}">
+<button type="submit">Перейти к оплате</button>
+</form>
+{{if .EditURL}}<p><a href="{{.EditURL}}">Изменить email</a></p>{{end}}
+</section>
+{{end}}

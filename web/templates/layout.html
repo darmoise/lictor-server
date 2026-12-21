@@ -1,0 +1,16 @@
+{{define "layout"}}<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+{{if .Refresh}}<meta http-equiv="refresh" content="3">{{end}}
+<title>{{template "title" .}}</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+{{template "content" .}}
+</main>
+</body>
+</html>{{end}}

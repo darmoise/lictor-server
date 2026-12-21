@@ -1,0 +1,22 @@
+{{define "title"}}{{if eq .PaymentState "confirmed"}}Оплата прошла{{else if eq .PaymentState "failed"}}Платёж не прошёл{{else}}Проверяем оплату{{end}}{{end}}
+{{define "content"}}
+<section data-page="paid" data-payment-state="{{.PaymentState}}">
+{{if eq .PaymentState "confirmed"}}
+<h1>Оплата прошла</h1>
+<p>Спасибо! Премиум в «{{.AppName}}» включится сам.</p>
+<p><a class="btn" href="{{.OpenURL}}">Открыть приложение</a></p>
+{{if .Code}}
+<p>Если приложение не включилось, откройте его, нажмите «У меня есть код активации» и введите код:</p>
+<p class="code">{{.Code}}</p>
+<p class="note">Код действует 24 часа и работает один раз.</p>
+{{end}}
+{{if .EmailMasked}}<p class="note">Чек отправлен на {{.EmailMasked}}.</p>{{end}}
+{{else if eq .PaymentState "failed"}}
+<h1>Платёж не прошёл</h1>
+<p>Платёж не прошёл. Деньги не списаны. Начните заново в приложении.</p>
+{{else}}
+<h1>Проверяем оплату…</h1>
+<p>Это займёт несколько секунд. Страница обновится сама.</p>
+{{end}}
+</section>
+{{end}}

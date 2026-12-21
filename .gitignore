@@ -1,0 +1,10 @@
+*.db
+*.db-wal
+*.db-shm
+.env
+*.key
+*.pem
+*.p8
+dist/
+/lictor
+/lictor-linux-*

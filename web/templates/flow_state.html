@@ -1,0 +1,33 @@
+{{define "title"}}{{if eq .Msg "expired"}}Срок действия истёк{{else if eq .Msg "toomany"}}Слишком много попыток{{else if eq .Msg "forbidden"}}Запрос отклонён{{else if eq .Msg "badform"}}Некорректный запрос{{else if eq .Msg "open"}}Откройте приложение{{else if eq .Msg "closed"}}Запрос закрыт{{else if eq .Msg "processed"}}Запрос закрыт{{else if eq .Msg "confirm_failed"}}Запрос закрыт{{else if eq .Msg "used"}}Ссылка уже использована{{else if eq .Msg "pay_create_failed"}}Не удалось создать платёж{{else if eq .Msg "payment_not_found"}}Платёж не найден{{else}}Ошибка{{end}}{{end}}
+{{define "content"}}
+<section data-page="flow_state" data-msg="{{.Msg}}">
+<h1>{{template "title" .}}</h1>
+{{if eq .Msg "expired"}}
+<p>Срок действия страницы истёк. Если вы оплатили покупку, откройте приложение и нажмите «Восстановить покупку». Иначе начните заново в приложении.</p>
+{{else if eq .Msg "toomany"}}
+<p>Попробуйте позже.</p>
+{{else if eq .Msg "forbidden"}}
+<p>Запрос пришёл с другого сайта. Откройте страницу из приложения и повторите.</p>
+{{else if eq .Msg "badform"}}
+<p>Не удалось прочитать форму.</p>
+{{else if eq .Msg "open"}}
+<p>Всё готово. Вернитесь в приложение, премиум включится сам.</p>
+<p><a class="btn" href="{{.OpenURL}}">Открыть приложение</a></p>
+{{else if eq .Msg "closed"}}
+<p>Этот запрос закрыт. Начните заново в приложении.</p>
+{{else if eq .Msg "processed"}}
+<p>Этот запрос уже обработан. Вернитесь в приложение.</p>
+<p><a class="btn" href="{{.OpenURL}}">Открыть приложение</a></p>
+{{else if eq .Msg "used"}}
+<p>Восстановление уже выполнено на устройстве, которое запросило его. Отменить его с этой страницы нельзя. Если это были не вы, обратитесь в поддержку.</p>
+{{else if eq .Msg "confirm_failed"}}
+<p>Не удалось подтвердить восстановление. Начните заново в приложении.</p>
+{{else if eq .Msg "pay_create_failed"}}
+<p>Платёжный сервис не ответил. Попробуйте ещё раз через минуту.</p>
+{{else if eq .Msg "payment_not_found"}}
+<p>Платёж не найден. Начните заново в приложении.</p>
+{{else}}
+<p>Попробуйте позже.</p>
+{{end}}
+</section>
+{{end}}

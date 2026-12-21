@@ -1,0 +1,282 @@
+openapi: 3.0.3
+info:
+  title: Lictor license server API
+  version: "1"
+  description: >
+    Protocol version 1. See README.md in this directory for the lifecycle and token rules.
+    Web pages (/f, /c, /paid, /open) and the YooKassa webhook are not part of this contract.
+servers:
+  - url: https://license.example.com
+paths:
+  /v1/health:
+    get:
+      summary: Liveness and protocol version
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  protocol: {type: integer}
+              example: {ok: true, protocol: 1}
+  /v1/pubkey:
+    get:
+      summary: Server signing public key
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kid: {type: string, description: "hex(sha256(public_key)[:8])"}
+                  alg: {type: string, enum: [Ed25519]}
+                  public_key: {type: string, description: Standard base64 of the 32-byte key}
+              example: {kid: 56475aa75463474c, alg: Ed25519, public_key: A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=}
+  /v1/flow/start:
+    post:
+      summary: Start a buy or restore flow
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [app_id, kind, challenge]
+              properties:
+                app_id: {type: string}
+                kind: {type: string, enum: [buy, restore]}
+                challenge: {type: string, description: "base64url (no padding) of SHA-256(verifier); the verifier is 32 random bytes kept on the device"}
+                device_label: {type: string, description: "Shown on the restore confirmation page; sanitized to letters, digits, space and .-_(), at most 32 characters"}
+            example: {app_id: app1, kind: restore, challenge: 47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU, device_label: Pixel 7}
+      responses:
+        "201":
+          description: Flow created; open url in the browser
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  flow_id: {type: string}
+                  url: {type: string}
+                  expires_in: {type: integer, description: Seconds}
+              example: {flow_id: Zk3o9uXQw1Xb2Zl7mEw0Vg, url: "https://license.example.com/f/Zk3o9uXQw1Xb2Zl7mEw0Vg", expires_in: 86400}
+        "400": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+  /v1/flow/claim:
+    post:
+      summary: Poll a flow and collect the token
+      description: >
+        Returns status pending while the user is on the web step, failed when the flow was denied or the
+        payment failed, expired for unknown, expired or foreign flows (indistinguishable), and ok with the
+        token once confirmed. A repeated claim with the same verifier and device key is accepted for 5 minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [verifier, device_pubkey]
+              properties:
+                verifier: {type: string, description: "base64url of the 32-byte verifier"}
+                device_pubkey: {$ref: "#/components/schemas/DevicePubkey"}
+                device_label: {type: string}
+      responses:
+        "200":
+          description: Status or token
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Pending"
+                  - $ref: "#/components/schemas/Activated"
+        "400": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+  /v1/activate_code:
+    post:
+      summary: Exchange an activation code for a token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, device_pubkey]
+              properties:
+                code: {type: string, description: "XXXX-XXXX, case-insensitive, dashes and spaces ignored"}
+                device_pubkey: {$ref: "#/components/schemas/DevicePubkey"}
+                device_label: {type: string}
+            example: {code: K7F3-Q9XM, device_pubkey: BAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8}
+      responses:
+        "200":
+          description: Activated
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Activated"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+  /v1/refresh:
+    post:
+      summary: Renew a token
+      description: >
+        The token signature must be valid and device_pubkey must match the token's dev. An expired token is
+        accepted when the license is active and the device is not revoked. A revoked device gets 403
+        device_revoked with the top-level field reclaimable.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, device_pubkey]
+              properties:
+                token: {type: string}
+                device_pubkey: {$ref: "#/components/schemas/DevicePubkey"}
+      responses:
+        "200":
+          description: New token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: {type: string}
+                  kid: {type: string}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403":
+          description: device_revoked (with reclaimable) or license_revoked
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorBody"
+                  - type: object
+                    properties:
+                      reclaimable: {type: boolean}
+              example: {error: {code: device_revoked, message: this device was removed from the license}, reclaimable: true}
+        "429": {$ref: "#/components/responses/Error"}
+  /v1/reclaim:
+    post:
+      summary: Take back the slot of an evicted device (no e-mail)
+      description: >
+        proof is the device-key signature over the ASCII message "lictor.reclaim.v1." + token + "." + ts
+        (ts as decimal seconds). ECDSA P-256: SHA-256, ASN.1 DER. Ed25519: raw signature. Window: 5 minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, device_pubkey, ts, proof]
+              properties:
+                token: {type: string}
+                device_pubkey: {$ref: "#/components/schemas/DevicePubkey"}
+                device_label: {type: string}
+                ts: {type: integer, description: Unix seconds}
+                proof: {type: string, description: base64url without padding}
+      responses:
+        "200":
+          description: New token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: {type: string}
+                  kid: {type: string}
+                  replaced_device: {type: boolean}
+        "400": {$ref: "#/components/responses/Error"}
+        "401":
+          description: invalid_token or invalid_proof (the latter includes server_time)
+          content:
+            application/json:
+              example: {error: {code: invalid_proof, message: "the device signature is invalid or the timestamp is out of range"}, server_time: 1700000000}
+        "403": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+  /v1/import/rustore:
+    post:
+      summary: Import a RuStore purchase (no e-mail)
+      description: >
+        purchase_ref is the numeric invoiceId, purchase_id the UUID purchaseId, both from the RuStore SDK.
+        The first import is verified through the RuStore API; a repeat import is answered from the stored
+        hash of purchase_id without calling the store. Returns 404 provider_disabled when not configured.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [purchase_ref, purchase_id, device_pubkey]
+              properties:
+                purchase_ref: {type: string, pattern: "^[0-9]{1,20}$"}
+                purchase_id: {type: string, format: uuid}
+                device_pubkey: {$ref: "#/components/schemas/DevicePubkey"}
+                device_label: {type: string}
+      responses:
+        "200":
+          description: Activated
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Activated"}
+        "400": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+        "502": {$ref: "#/components/responses/Error"}
+components:
+  schemas:
+    DevicePubkey:
+      type: string
+      description: >
+        base64url without padding of either the 65-byte uncompressed ECDSA P-256 point (0x04 || X || Y)
+        or the raw 32-byte Ed25519 public key.
+    Pending:
+      type: object
+      properties:
+        status: {type: string, enum: [pending, failed, expired]}
+      example: {status: pending}
+    Activated:
+      type: object
+      properties:
+        status: {type: string, enum: [ok]}
+        token: {type: string}
+        kid: {type: string}
+        license:
+          type: object
+          properties:
+            id: {type: string}
+            product: {type: string}
+            device_limit: {type: integer}
+            devices_used: {type: integer}
+        replaced_device: {type: boolean}
+        email_masked: {type: string, description: "u***@example.com; empty for licenses without e-mail"}
+      example:
+        status: ok
+        token: "<payload>.<signature>"
+        kid: 56475aa75463474c
+        license: {id: 0b5e7a52-6a0b-4e0a-9d3c-1c2b3a4d5e6f, product: premium, device_limit: 3, devices_used: 1}
+        replaced_device: false
+        email_masked: u***@example.com
+    ErrorBody:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: {type: string, description: snake_case, see README.md}
+            message: {type: string}
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorBody"}
+          example: {error: {code: invalid_code, message: "the activation code is invalid or expired"}}

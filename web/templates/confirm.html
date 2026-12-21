@@ -1,0 +1,17 @@
+{{define "title"}}Подтвердите восстановление{{end}}
+{{define "content"}}
+<section data-page="confirm" data-by-admin="{{.ByAdmin}}">
+<h1>Подтвердите восстановление</h1>
+{{if .ByAdmin}}
+<p>Запрос на восстановление покупки в «{{.AppName}}» отправила поддержка сервиса.</p>
+{{else}}
+<p>Вы сами нажали «Восстановить покупку» в приложении «{{.AppName}}»{{if .DeviceLabel}} на устройстве «<q class="label">{{.DeviceLabel}}</q>» (название сообщило приложение){{end}} в <time>{{.Time}}</time>?</p>
+{{end}}
+<form method="post" action="{{.ConfirmURL}}">
+<button type="submit" data-action="confirm">Да, это я</button>
+</form>
+<form method="post" action="{{.DenyURL}}">
+<button type="submit" class="secondary" data-action="deny">Это не я</button>
+</form>
+</section>
+{{end}}
