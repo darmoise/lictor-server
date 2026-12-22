@@ -43,6 +43,7 @@ const (
 	limReclaimIP       = 20
 	limImportIP        = 10
 	limRefreshIP       = 60
+	limOfferIP         = 120
 	limWebhookIP       = 300 // every webhook causes an outgoing YooKassa request
 	limWebPostIP       = 20
 	limFlowEmailPerHr  = 5
@@ -94,6 +95,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("GET /v1/pubkey", s.pubkey)
+	mux.HandleFunc("GET /v1/offer", s.offer)
 	mux.HandleFunc("POST /v1/flow/start", s.flowStart)
 	mux.HandleFunc("POST /v1/flow/claim", s.flowClaim)
 	mux.HandleFunc("POST /v1/activate_code", s.activateCode)
@@ -245,8 +247,13 @@ func (s *Server) paidSecret(flowID string) string {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
+	writeJSONCached(w, status, "no-store", v) // responses may carry tokens
+}
+
+// writeJSONCached writes a JSON response with an explicit Cache-Control value.
+func writeJSONCached(w http.ResponseWriter, status int, cacheControl string, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store") // responses may carry tokens
+	w.Header().Set("Cache-Control", cacheControl)
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
 }

@@ -8,7 +8,6 @@
 set -eu
 
 REPO="darmoise/lictor-server"
-IMAGE="ghcr.io/darmoise/lictor-server"
 TTY=/dev/tty
 
 REQUIRED="LICTOR_PUBLIC_URL YOOKASSA_SHOP_ID YOOKASSA_SECRET_KEY LICTOR_PRODUCTS LICTOR_APPS SMTP_HOST SMTP_PORT SMTP_FROM"

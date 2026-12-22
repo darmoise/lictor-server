@@ -71,6 +71,18 @@ with `POST /v1/refresh` when it has network and about 10 days remain before `exp
 `license_revoked` or `device_revoked` answers. When `device_revoked` carries `"reclaimable": true`,
 offer "Restore on this phone".
 
+### Offer (price for the buy button)
+
+`GET /v1/offer?app_id=<id>` returns the price of the app's product as JSON with exactly four string
+fields: `product_id`, `price` (decimal string such as `100.00`), `currency` (ISO 4217, upper case) and
+`description`. The request needs no token or device key. A successful response carries
+`Cache-Control: public, max-age=300`; errors are `no-store`. An unknown, empty or missing `app_id` gives
+`400 unknown_app`.
+
+The offer is informative only. The amount actually charged is always set by the server when the payment
+is created, so a stale or missing price can never change what the user pays. A client should treat any
+unexpected answer (including a 404 from an older server) as "no price" and keep the buy button working.
+
 ### Reclaim an evicted device
 
 An evicted device may return within 30 days without an e-mail: `POST /v1/reclaim` with its old token,
@@ -225,9 +237,14 @@ counted per /64.
 | `/v1/reclaim` | 20 per IP |
 | `/v1/import/rustore` | 10 per IP; failed attempts count toward the same global failure limit |
 | `/v1/refresh` | 60 per IP |
+| `/v1/offer` | 120 per IP |
 | web forms | 20 POSTs per IP; restore e-mails: 1 per 60 s and 3 per hour per address |
 
 ## Versioning
 
 `VERSION` is bumped only for incompatible changes. Clients should read `protocol` from `/v1/health`
 and refuse to talk to a server with a higher version than they implement.
+
+Additive changes (new endpoints, new response fields) do not change `VERSION`; clients ignore unknown
+fields. `/v1/offer` was added this way and introduces no new error codes. A 404 on `/v1/offer` means
+"server without offers".

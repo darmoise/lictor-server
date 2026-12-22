@@ -93,6 +93,7 @@ var (
 	productIDRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 	appIDRe     = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
 	fingerprint = regexp.MustCompile(`^([0-9A-F]{2}:){31}[0-9A-F]{2}$`)
+	currencyRe  = regexp.MustCompile(`^[A-Z]{3}$`)
 	priceRe     = regexp.MustCompile(`^[0-9]{1,9}(\.[0-9]{1,2})?$`)
 )
 
@@ -137,8 +138,8 @@ func ParseProducts(s string) (map[string]Product, error) {
 		if !priceRe.MatchString(price) {
 			return nil, fmt.Errorf("LICTOR_PRODUCTS: invalid price %q for product %q", price, id)
 		}
-		if len(cur) != 3 || desc == "" {
-			return nil, fmt.Errorf("LICTOR_PRODUCTS: product %q needs a 3-letter currency and a description", id)
+		if !currencyRe.MatchString(cur) || desc == "" {
+			return nil, fmt.Errorf("LICTOR_PRODUCTS: product %q needs a 3-letter currency (A-Z) and a description", id)
 		}
 		minor, _ := ParseAmount(price)
 		if _, dup := out[id]; dup {

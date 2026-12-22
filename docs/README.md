@@ -101,6 +101,12 @@ payments created at the old price are still being paid, the server refuses them:
 error ("paid payment does not match the configured price") with the payment id, the amount paid and the expected
 amount. Handle such payments by hand (`lictor issue` or a refund in YooKassa).
 
+The price is also published to apps through `GET /v1/offer?app_id=<id>` (price, currency, description), so
+the app can show it on the buy button. After you change `LICTOR_PRODUCTS` and restart the server, clients see
+the new price within about 5 minutes (HTTP cache) plus the client's own cache of up to 10 minutes. The
+`description` is used both in the offer and in the YooKassa payment. A price change affects new payments only.
+The currency must be a 3-letter code (`A-Z` after upper-casing); the server refuses to start otherwise.
+
 ## Update and rollback
 
 Update: run `bootstrap.sh` again (`--dir` the same). It pulls the newest release and restarts the

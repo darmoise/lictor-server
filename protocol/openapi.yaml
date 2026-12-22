@@ -37,6 +37,26 @@ paths:
                   alg: {type: string, enum: [Ed25519]}
                   public_key: {type: string, description: Standard base64 of the 32-byte key}
               example: {kid: 56475aa75463474c, alg: Ed25519, public_key: A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=}
+  /v1/offer:
+    get:
+      summary: Price of the app's product, for the buy button
+      description: >
+        Informative only: the amount charged is always set by the server at payment time. The success
+        response is cacheable for 5 minutes (Cache-Control public, max-age=300); errors are not cacheable.
+        Unknown, empty or missing app_id gives 400 unknown_app. Servers that predate this endpoint answer 404.
+      parameters:
+        - name: app_id
+          in: query
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Offer"}
+        "400": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
   /v1/flow/start:
     post:
       summary: Start a buy or restore flow
@@ -265,6 +285,15 @@ components:
         license: {id: 0b5e7a52-6a0b-4e0a-9d3c-1c2b3a4d5e6f, product: premium, device_limit: 3, devices_used: 1}
         replaced_device: false
         email_masked: u***@example.com
+    Offer:
+      type: object
+      required: [product_id, price, currency, description]
+      properties:
+        product_id: {type: string}
+        price: {type: string, pattern: "^[0-9]{1,9}(\\.[0-9]{1,2})?$", description: "Decimal string, for example 100.00"}
+        currency: {type: string, pattern: "^[A-Z]{3}$", description: ISO 4217 code}
+        description: {type: string, description: "Also used as the payment description"}
+      example: {product_id: premium, price: "100.00", currency: RUB, description: Premium license}
     ErrorBody:
       type: object
       properties:

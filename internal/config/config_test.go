@@ -74,7 +74,7 @@ func TestProducts(t *testing.T) {
 	if err != nil || p["a"].Price != "5.00" || p["b"].Price != "1.50" || p["b"].Currency != "USD" || p["b"].Description != "Two: colons" {
 		t.Fatalf("%v %+v", err, p)
 	}
-	for _, bad := range []string{"", "a:x:RUB:d", "a:1:RU:d", "a:1:RUB", "bad id:1:RUB:d", "a:1:RUB:d;a:2:RUB:e"} {
+	for _, bad := range []string{"", "a:x:RUB:d", "a:1:RU:d", "a:1:R1B:d", "a:1:R-B:d", "a:1:\u0420\u0423\u0411:d", "a:1:RUB", "bad id:1:RUB:d", "a:1:RUB:d;a:2:RUB:e"} {
 		if _, err := ParseProducts(bad); err == nil {
 			t.Errorf("%q must be rejected", bad)
 		}
