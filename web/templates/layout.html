@@ -12,5 +12,10 @@
 <main>
 {{template "content" .}}
 </main>
-</body>
+{{if or .Footer.Links .Footer.Seller .Footer.Support}}<footer data-footer>
+{{if .Footer.Links}}<p class="links">{{range $i, $l := .Footer.Links}}{{if $i}} · {{end}}<a href="{{$l.URL}}" rel="noopener noreferrer" target="_blank">{{$l.Name}}</a>{{end}}</p>
+{{end}}{{if .Footer.Seller}}<p>Продавец: {{.Footer.Seller}}</p>
+{{end}}{{if .Footer.Support}}<p>Поддержка: <a href="mailto:{{.Footer.Support}}">{{.Footer.Support}}</a></p>
+{{end}}</footer>
+{{end}}</body>
 </html>{{end}}

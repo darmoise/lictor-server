@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime"
@@ -69,6 +70,15 @@ func TestHealthcheck(t *testing.T) {
 		if code, _, errOut := runCLI([]string{"healthcheck"}, "", map[string]string{"LICTOR_ADDR": addr}); code != 0 {
 			t.Errorf("addr %s: code %d %s", addr, code, errOut)
 		}
+	}
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		w.Write([]byte(`{"ok":false,"protocol":1}`))
+	}))
+	defer bad.Close()
+	_, badPort, _ := net.SplitHostPort(strings.TrimPrefix(bad.URL, "http://"))
+	if code, _, errOut := runCLI([]string{"healthcheck"}, "", map[string]string{"LICTOR_ADDR": "127.0.0.1:" + badPort}); code != 1 || !strings.Contains(errOut, "503") {
+		t.Errorf("a 503 must fail the check: %d %s", code, errOut)
 	}
 	// Nothing listens here.
 	l, _ := net.Listen("tcp", "127.0.0.1:0")
@@ -392,5 +402,80 @@ func TestIssueMailAndSendRestore(t *testing.T) {
 		if code, _, _ := runCLI(args, "", env); code != 1 {
 			t.Errorf("%s: want exit 1, got %d", name, code)
 		}
+	}
+}
+
+func TestMailsCarryContact(t *testing.T) {
+	port, messages := fakeSMTP(t)
+	db := filepath.Join(t.TempDir(), "l.db")
+	env := mailEnv(db, port)
+	env["LICTOR_SUPPORT_EMAIL"] = "support@example.com"
+	env["LICTOR_SELLER_INFO"] = "Seller Name"
+	if code, _, errOut := runCLI([]string{"issue", "--email", "user@example.com", "--product", "premium"}, "", env); code != 0 {
+		t.Fatal(code, errOut)
+	}
+	if code, _, errOut := runCLI([]string{"send-restore", "--email", "user@example.com", "--app", "app1"}, "", env); code != 0 {
+		t.Fatal(code, errOut)
+	}
+	msgs := messages()
+	if len(msgs) != 2 {
+		t.Fatalf("mails: %d", len(msgs))
+	}
+	for i, m := range msgs {
+		subj, body := decodeMail(t, m)
+		if !strings.HasSuffix(body, "\n--\nПоддержка: support@example.com\nSeller Name\n") && !strings.HasSuffix(strings.ReplaceAll(body, "\r\n", "\n"), "\n--\nПоддержка: support@example.com\nSeller Name\n") {
+			t.Errorf("mail %d lacks the contact block: %q", i, body)
+		}
+		if strings.Contains(subj, "Seller") {
+			t.Errorf("mail %d: contact in the subject", i)
+		}
+	}
+}
+
+func TestInvalidLegalIsAClearError(t *testing.T) {
+	port, messages := fakeSMTP(t)
+	db := filepath.Join(t.TempDir(), "l.db")
+	env := mailEnv(db, port)
+	env["LICTOR_SUPPORT_EMAIL"] = "not-an-address"
+	code, _, errOut := runCLI([]string{"issue", "--email", "user@example.com", "--product", "premium"}, "", env)
+	if code != 1 || !strings.Contains(errOut, "LICTOR_SUPPORT_EMAIL") || strings.Contains(errOut, "not-an-address") {
+		t.Fatalf("issue: %d %q", code, errOut)
+	}
+	code, _, errOut = runCLI([]string{"send-restore", "--email", "user@example.com", "--app", "app1"}, "", env)
+	if code != 1 || !strings.Contains(errOut, "LICTOR_SUPPORT_EMAIL") {
+		t.Fatalf("send-restore: %d %q", code, errOut)
+	}
+	if len(messages()) != 0 {
+		t.Fatal("nothing must be sent")
+	}
+	// The license must not be created when the mail cannot be built.
+	raw, _ := sql.Open("sqlite", "file:"+db)
+	defer raw.Close()
+	var n int
+	if err := raw.QueryRow("SELECT COUNT(*) FROM licenses").Scan(&n); err == nil && n != 0 {
+		t.Fatalf("licenses: %d", n)
+	}
+	// With --no-mail the legal variables are not read at all.
+	if code, _, errOut := runCLI([]string{"issue", "--no-mail", "--email", "user@example.com", "--product", "premium"}, "", env); code != 0 {
+		t.Fatalf("--no-mail must ignore invalid legal values: %d %q", code, errOut)
+	}
+}
+
+func TestNewLogger(t *testing.T) {
+	var js bytes.Buffer
+	newLogger("json", &js).Info("lictor started", "addr", "127.0.0.1:8080")
+	var m map[string]any
+	if err := json.Unmarshal(js.Bytes(), &m); err != nil || m["msg"] != "lictor started" || m["addr"] != "127.0.0.1:8080" || m["level"] != "INFO" {
+		t.Fatalf("%v %q", err, js.String())
+	}
+	var tx bytes.Buffer
+	newLogger("text", &tx).Info("lictor started", "addr", "127.0.0.1:8080")
+	if !strings.Contains(tx.String(), `msg="lictor started"`) || !strings.Contains(tx.String(), "addr=127.0.0.1:8080") {
+		t.Fatalf("%q", tx.String())
+	}
+	var def bytes.Buffer
+	newLogger("", &def).Info("x")
+	if !strings.Contains(def.String(), "msg=x") {
+		t.Fatalf("%q", def.String())
 	}
 }

@@ -73,6 +73,14 @@ type Server struct {
 	kid     string
 	limiter *ratelimit.Limiter
 	wg      sync.WaitGroup
+
+	recon          reconcileState
+	reconcilePause time.Duration // between provider requests of one pass
+	reconcileDelay time.Duration // before the first pass; 0 means 5 s
+
+	healthMu sync.Mutex
+	healthAt time.Time
+	healthOK bool
 }
 
 // New builds a Server.
@@ -87,7 +95,7 @@ func New(d Deps) *Server {
 		d.GenCode = NewActivationCode
 	}
 	pub := d.Cfg.SigningKey.Public().(ed25519.PublicKey)
-	return &Server{Deps: d, pub: pub, kid: token.KID(pub), limiter: ratelimit.New(d.Now)}
+	return &Server{Deps: d, pub: pub, kid: token.KID(pub), limiter: ratelimit.New(d.Now), reconcilePause: reconcilePause}
 }
 
 // Handler returns the routed handler.
@@ -112,6 +120,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{token}/deny", htmlHeaders(s.denyPost))
 	mux.HandleFunc("GET /paid/{id}/{secret}", htmlHeaders(s.paidPage))
 	mux.HandleFunc("GET /open", htmlHeaders(s.openPage))
+	mux.HandleFunc("GET /open/{app_id}", htmlHeaders(s.openAppPage))
 	mux.HandleFunc("GET /.well-known/assetlinks.json", s.assetLinks)
 	mux.HandleFunc("GET /static/style.css", s.stylesheet)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -151,6 +160,7 @@ func (s *Server) background(f func(ctx context.Context)) {
 }
 
 func (s *Server) sendMail(to, template string, data map[string]string) {
+	data = mail.WithContact(data, s.Cfg.Legal.SupportEmail, s.Cfg.Legal.SellerInfo)
 	subject, body, err := mail.Message(template, data)
 	if err != nil {
 		s.Log.Error("render mail failed", "template", template, "err", err)
@@ -318,7 +328,32 @@ func (s *Server) appName(appID, product string) string {
 	return product
 }
 
+// healthCacheTTL is how long a database check result is reused, so the public
+// health endpoint cannot keep the single SQLite connection busy.
+const healthCacheTTL = 3 * time.Second
+
+func (s *Server) dbHealthy(ctx context.Context) bool {
+	s.healthMu.Lock()
+	defer s.healthMu.Unlock()
+	now := s.Now()
+	if !s.healthAt.IsZero() && now.Sub(s.healthAt) < healthCacheTTL && !now.Before(s.healthAt) {
+		return s.healthOK
+	}
+	// The check must not depend on the client: a dropped connection would
+	// otherwise cache a false "database down" result for everybody.
+	err := s.Store.Ping(context.WithoutCancel(ctx))
+	if err != nil {
+		s.Log.Error("health check: database does not answer", "err", err)
+	}
+	s.healthAt, s.healthOK = now, err == nil
+	return s.healthOK
+}
+
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	if !s.dbHealthy(r.Context()) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "protocol": token.ProtocolVersion})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "protocol": token.ProtocolVersion})
 }
 

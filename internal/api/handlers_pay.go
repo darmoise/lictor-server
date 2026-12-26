@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"regexp"
 
@@ -68,13 +69,13 @@ func (s *Server) fulfillPayment(ctx context.Context, p pay.Payment) (bool, error
 	gotMinor, amountOK := config.ParseAmount(p.Amount)
 	if p.Status == "succeeded" && p.Paid && p.Metadata["lictor"] == "1" && known && emailOK &&
 		(!amountOK || gotMinor != wantMinor || p.Currency != prod.Currency) {
-		s.Log.Error("paid payment does not match the configured price: no license issued, handle it manually (was the price changed in LICTOR_PRODUCTS?)",
+		s.logRejected(ctx, slog.LevelError, "paid payment does not match the configured price: no license issued, handle it manually (was the price changed in LICTOR_PRODUCTS?)",
 			"payment", p.ID, "product", prod.ID, "paid", p.Amount+" "+p.Currency, "expected", prod.Price+" "+prod.Currency)
 		return false, nil
 	}
 	if p.Status != "succeeded" || !p.Paid || p.Metadata["lictor"] != "1" || !known || !emailOK || !amountOK ||
 		gotMinor != wantMinor || p.Currency != prod.Currency {
-		s.Log.Warn("payment rejected", "payment", p.ID, "status", p.Status)
+		s.logRejected(ctx, slog.LevelWarn, "payment rejected", "payment", p.ID, "status", p.Status)
 		return false, nil
 	}
 	flowID := p.Metadata["flow_id"]

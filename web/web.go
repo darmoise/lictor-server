@@ -12,9 +12,24 @@ import (
 //go:embed templates/*.html static/style.css
 var files embed.FS
 
+// Link is one footer link.
+type Link struct {
+	Name string
+	URL  string
+}
+
+// Footer is the optional legal footer shown on every page. The zero value
+// renders nothing at all.
+type Footer struct {
+	Links   []Link
+	Seller  string
+	Support string
+}
+
 // Page is the data passed to every template.
 type Page struct {
 	AppName      string
+	AppID        string // app id of the flow, used for the /open/<app_id> link
 	Kind         string // buy | restore
 	Email        string
 	EmailMasked  string
@@ -32,6 +47,7 @@ type Page struct {
 	Msg          string // key of flow_state.html
 	Refresh      bool
 	PaymentState string // pending | confirmed | failed
+	Footer       Footer
 }
 
 var pages = map[string]*template.Template{}

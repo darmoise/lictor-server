@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func envMap(m map[string]string) Getenv { return func(k string) string { return m[k] } }
@@ -156,5 +157,45 @@ func TestPublicURLNormalization(t *testing.T) {
 		if _, err := ParsePublicURL(bad); err == nil {
 			t.Errorf("%q must be rejected", bad)
 		}
+	}
+}
+
+func TestReconcileInterval(t *testing.T) {
+	c, err := Load(envMap(validEnv()))
+	if err != nil || c.ReconcileInterval != time.Minute {
+		t.Fatalf("default: %v %v", c, err)
+	}
+	for v, want := range map[string]time.Duration{"10s": 10 * time.Second, "1h": time.Hour, "0": 0, "0s": 0, "90s": 90 * time.Second} {
+		e := validEnv()
+		e["LICTOR_RECONCILE_INTERVAL"] = v
+		c, err := Load(envMap(e))
+		if err != nil || c.ReconcileInterval != want {
+			t.Errorf("%q: %v %v", v, c, err)
+		}
+	}
+	for _, v := range []string{"5s", "2h", "abc", "-1s", "61m"} {
+		e := validEnv()
+		e["LICTOR_RECONCILE_INTERVAL"] = v
+		if _, err := Load(envMap(e)); err == nil || !strings.Contains(err.Error(), "LICTOR_RECONCILE_INTERVAL must be 0 or a Go duration between 10s and 1h") {
+			t.Errorf("%q must be rejected: %v", v, err)
+		}
+	}
+}
+
+func TestLogFormat(t *testing.T) {
+	for v, want := range map[string]string{"": "text", "text": "text", "json": "json", "JSON": "json", " Json ": "json"} {
+		e := validEnv()
+		if v != "" {
+			e["LICTOR_LOG_FORMAT"] = v
+		}
+		c, err := Load(envMap(e))
+		if err != nil || c.LogFormat != want {
+			t.Errorf("%q: %v %v", v, c, err)
+		}
+	}
+	e := validEnv()
+	e["LICTOR_LOG_FORMAT"] = "yaml"
+	if _, err := Load(envMap(e)); err == nil || !strings.Contains(err.Error(), "LICTOR_LOG_FORMAT must be text or json") {
+		t.Fatalf("%v", err)
 	}
 }

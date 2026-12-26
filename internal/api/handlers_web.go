@@ -31,6 +31,10 @@ func htmlHeaders(h http.HandlerFunc) http.HandlerFunc {
 
 func (s *Server) render(w http.ResponseWriter, status int, name string, p web.Page) {
 	p.OpenURL = s.Cfg.PublicURL + "/open"
+	if p.AppID != "" {
+		p.OpenURL += "/" + p.AppID
+	}
+	p.Footer = s.footer()
 	out, err := web.Render(name, p)
 	if err != nil {
 		s.Log.Error("render page failed", "page", name, "err", err)
@@ -42,6 +46,16 @@ func (s *Server) render(w http.ResponseWriter, status int, name string, p web.Pa
 	w.Write(out)
 }
 
+// footer copies the configured legal information into the page footer.
+func (s *Server) footer() web.Footer {
+	l := s.Cfg.Legal
+	f := web.Footer{Seller: l.SellerInfo, Support: l.SupportEmail}
+	for _, k := range l.Links {
+		f.Links = append(f.Links, web.Link{Name: k.Name, URL: k.URL})
+	}
+	return f
+}
+
 func (s *Server) notFoundPage(w http.ResponseWriter) {
 	s.render(w, http.StatusNotFound, "notfound", web.Page{})
 }
@@ -49,6 +63,12 @@ func (s *Server) notFoundPage(w http.ResponseWriter) {
 // statePage shows a short message page; msg is a key of templates/flow_state.html.
 func (s *Server) statePage(w http.ResponseWriter, status int, msg string) {
 	s.render(w, status, "flow_state", web.Page{Msg: msg})
+}
+
+// statePageFor is statePage for a known app: the "open the app" link then
+// points to /open/<app_id>.
+func (s *Server) statePageFor(w http.ResponseWriter, status int, msg string, app config.App) {
+	s.render(w, status, "flow_state", web.Page{Msg: msg, AppID: app.ID})
 }
 
 func (s *Server) expiredPage(w http.ResponseWriter) { s.statePage(w, http.StatusGone, "expired") }
@@ -126,7 +146,7 @@ func (s *Server) flowPage(w http.ResponseWriter, r *http.Request) {
 	}
 	switch f.State {
 	case store.StateConfirmed, store.StateClaimed:
-		s.statePage(w, http.StatusOK, "open")
+		s.statePageFor(w, http.StatusOK, "open", app)
 	case store.StateFailed, store.StateDenied:
 		s.statePage(w, http.StatusOK, "closed")
 	case store.StateCreated:
@@ -165,7 +185,7 @@ func (s *Server) flowEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if f.State != store.StateCreated && f.State != store.StateEmailSent {
-		s.statePage(w, http.StatusOK, "processed")
+		s.statePageFor(w, http.StatusOK, "processed", app)
 		return
 	}
 	if f.Kind == store.KindBuy && f.PaymentID != "" {
@@ -316,7 +336,7 @@ func (s *Server) confirmView(w http.ResponseWriter, r *http.Request, f store.Flo
 			ConfirmURL: "/c/" + tok + "/confirm", DenyURL: "/c/" + tok + "/deny",
 		})
 	case store.StateConfirmed:
-		s.render(w, http.StatusOK, "confirm_done", web.Page{AppName: app.Name, Code: FormatCode(f.Code)})
+		s.render(w, http.StatusOK, "confirm_done", web.Page{AppName: app.Name, AppID: app.ID, Code: FormatCode(f.Code)})
 	case store.StateClaimed:
 		s.statePage(w, http.StatusOK, "used")
 	case store.StateDenied:
@@ -400,7 +420,7 @@ func (s *Server) paidPage(w http.ResponseWriter, r *http.Request) {
 			f = again
 		}
 	}
-	p := web.Page{AppName: app.Name, PaymentState: "pending", Refresh: true}
+	p := web.Page{AppName: app.Name, AppID: app.ID, PaymentState: "pending", Refresh: true}
 	if f.Email != "" {
 		p.EmailMasked = mail.Mask(f.Email)
 	}
@@ -423,24 +443,27 @@ func (s *Server) paidPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) pollPayment(ctx context.Context, f store.Flow) {
-	p, err := s.Pay.GetPayment(ctx, f.PaymentID)
-	if err != nil {
-		s.Log.Warn("payment poll failed", "flow", f.ID, "err", err)
-		return
-	}
-	switch p.Status {
-	case "succeeded":
-		if _, err := s.fulfillPayment(ctx, p); err != nil {
-			s.Log.Error("fulfill payment failed", "flow", f.ID, "err", err)
-		}
-	case "canceled":
-		if err := s.Store.FailFlow(ctx, f.ID); err != nil {
-			s.Log.Error("fail flow failed", "flow", f.ID, "err", err)
+	if _, err := s.checkPayment(ctx, f); err != nil {
+		var pe providerError
+		if errors.As(err, &pe) {
+			s.Log.Warn("payment poll failed", "flow", f.ID, "err", pe.error)
+		} else {
+			s.Log.Error("payment check failed", "flow", f.ID, "err", err)
 		}
 	}
 }
 
+// openPage is the fallback landing page of the legacy /open link.
 func (s *Server) openPage(w http.ResponseWriter, r *http.Request) {
+	s.render(w, http.StatusOK, "open", web.Page{})
+}
+
+// openAppPage is the landing page of /open/<app_id>: the App Link of one app.
+func (s *Server) openAppPage(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.Cfg.AppByID(r.PathValue("app_id")); !ok {
+		s.notFoundPage(w)
+		return
+	}
 	s.render(w, http.StatusOK, "open", web.Page{})
 }
 

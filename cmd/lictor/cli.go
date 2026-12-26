@@ -105,12 +105,20 @@ func (e env) flags(name string) *flag.FlagSet {
 	return fs
 }
 
+// newLogger builds the server logger: key=value text (default) or JSON lines.
+func newLogger(format string, w io.Writer) *slog.Logger {
+	if format == "json" {
+		return slog.New(slog.NewJSONHandler(w, nil))
+	}
+	return slog.New(slog.NewTextHandler(w, nil))
+}
+
 func (e env) serve() error {
 	cfg, err := config.Load(e.getenv)
 	if err != nil {
 		return err
 	}
-	log := slog.New(slog.NewTextHandler(e.stderr, nil))
+	log := newLogger(cfg.LogFormat, e.stderr)
 	st, err := store.Open(cfg.DB)
 	if err != nil {
 		return err
@@ -134,10 +142,12 @@ func (e env) serve() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	app.RunReconciler(ctx, cfg.ReconcileInterval)
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	log.Info("lictor started", "version", version, "addr", cfg.Addr, "protocol", token.ProtocolVersion,
-		"kid", token.KID(cfg.SigningKey.Public().(ed25519.PublicKey)), "rustore", cfg.RuStore.Enabled())
+		"kid", token.KID(cfg.SigningKey.Public().(ed25519.PublicKey)), "rustore", cfg.RuStore.Enabled(),
+		"reconcile", cfg.ReconcileInterval.String())
 	select {
 	case err := <-errc:
 		return err
@@ -185,7 +195,12 @@ func (e env) issue(args []string) error {
 		}
 	}
 	var mailer *mail.SMTP
+	var legal config.Legal
 	if !*noMail {
+		var err error
+		if legal, err = config.LoadLegal(e.getenv); err != nil {
+			return err
+		}
 		s, err := config.ParseSMTP(e.getenv)
 		if err != nil {
 			return fmt.Errorf("SMTP is not configured (%v); use --no-mail to skip the email", err)
@@ -207,7 +222,7 @@ func (e env) issue(args []string) error {
 	if mailer != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		subj, body, err := mail.Message("issued", map[string]string{"App": e.appNameFor(*product)})
+		subj, body, err := mail.Message("issued", mail.WithContact(map[string]string{"App": e.appNameFor(*product)}, legal.SupportEmail, legal.SellerInfo))
 		if err != nil {
 			return err
 		}
@@ -357,6 +372,10 @@ func (e env) sendRestore(args []string) error {
 	if err != nil {
 		return fmt.Errorf("SMTP is not configured: %v", err)
 	}
+	legal, err := config.LoadLegal(e.getenv)
+	if err != nil {
+		return err
+	}
 	products, err := config.ParseProducts(e.getenv("LICTOR_PRODUCTS"))
 	if err != nil {
 		return err
@@ -409,7 +428,7 @@ func (e env) sendRestore(args []string) error {
 		return err
 	}
 	u, _ := url.Parse(pub)
-	subj, body, err := mail.Message("restore", map[string]string{"App": app.Name, "Link": pub + "/c/" + tokStr, "Host": u.Host})
+	subj, body, err := mail.Message("restore", mail.WithContact(map[string]string{"App": app.Name, "Link": pub + "/c/" + tokStr, "Host": u.Host}, legal.SupportEmail, legal.SellerInfo))
 	if err != nil {
 		return err
 	}

@@ -9,7 +9,10 @@ Lictor is a small open-source license server for Android apps.
 - Ed25519 tokens that apps verify offline, bound to a device key; up to 3 devices per license by
   default; an evicted device can reclaim its slot with a signature.
 - Import of RuStore purchases (no e-mail needed) and manual licenses through a CLI.
-- Several apps per server; Android App Links served from the same host.
+- Several apps per server (one signing key, an app id and a product `<appId>-full` for each); Android App Links
+  `/open/<app_id>` served from the same host, behind a shared reverse proxy if you have one.
+- Re-checks waiting payments in the background, so a lost webhook does not lose a purchase.
+- Optional legal footer and support contact on pages and e-mails; optional JSON logs.
 - One static binary, one SQLite file, one Go dependency ([modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite)).
 
 Deploy in minutes with Docker: see [docs/README.md](docs/README.md) (Quick deploy).

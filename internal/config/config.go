@@ -87,6 +87,10 @@ type Config struct {
 	Yookassa     Yookassa
 	SMTP         SMTP
 	RuStore      RuStore
+	Legal        Legal
+	// ReconcileInterval is the period of the payment reconciliation; 0 disables it.
+	ReconcileInterval time.Duration
+	LogFormat         string // text | json
 }
 
 var (
@@ -297,6 +301,9 @@ func Load(g Getenv) (*Config, error) {
 		TrustedProxy: strings.EqualFold(strings.TrimSpace(g("LICTOR_TRUSTED_PROXY")), "true"),
 		RateMult:     1,
 		TokenTTL:     30 * 24 * time.Hour,
+
+		ReconcileInterval: time.Minute,
+		LogFormat:         "text",
 	}
 	var problems []string
 	var missing []string
@@ -390,6 +397,21 @@ func Load(g Getenv) (*Config, error) {
 			c.TokenTTL = d
 		}
 	}
+	if v := strings.ToLower(strings.TrimSpace(g("LICTOR_LOG_FORMAT"))); v != "" {
+		if v != "text" && v != "json" {
+			problems = append(problems, "LICTOR_LOG_FORMAT must be text or json")
+		} else {
+			c.LogFormat = v
+		}
+	}
+	if v := strings.TrimSpace(g("LICTOR_RECONCILE_INTERVAL")); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || (d != 0 && (d < 10*time.Second || d > time.Hour)) {
+			problems = append(problems, "LICTOR_RECONCILE_INTERVAL must be 0 or a Go duration between 10s and 1h")
+		} else {
+			c.ReconcileInterval = d
+		}
+	}
 	if v := strings.TrimSpace(g("LICTOR_RATE_MULT")); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 1000 {
@@ -398,6 +420,11 @@ func Load(g Getenv) (*Config, error) {
 			c.RateMult = n
 		}
 	}
+	legal, err := LoadLegal(g)
+	if err != nil {
+		problems = append(problems, err.Error())
+	}
+	c.Legal = legal
 	rs, err := loadRuStore(g, c.Products)
 	if err != nil {
 		problems = append(problems, err.Error())

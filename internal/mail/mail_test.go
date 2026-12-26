@@ -76,3 +76,52 @@ func TestMailMessageID(t *testing.T) {
 		}
 	}
 }
+
+func TestWithContact(t *testing.T) {
+	in := map[string]string{"App": "Example App", "Code": "K7F3-Q9XM"}
+	out := WithContact(in, "support@example.com", "Seller Name")
+	if _, ok := in["Support"]; ok || len(in) != 2 {
+		t.Fatal("the input map must not change")
+	}
+	for _, name := range []string{"purchase", "restore", "issued"} {
+		data := WithContact(map[string]string{"App": "Example App", "Link": "https://license.example.com/c/abc", "Host": "license.example.com"}, "support@example.com", "Seller Name")
+		sub, body, err := Message(name, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(body, "\n--\nПоддержка: support@example.com\nSeller Name\n") {
+			t.Errorf("%s: contact block must end the message: %q", name, body)
+		}
+		if strings.Contains(sub, "support@example.com") || strings.Contains(sub, "Seller Name") || strings.Contains(body, "\r") {
+			t.Errorf("%s: bad subject or CR: %q %q", name, sub, body)
+		}
+		if strings.Contains(body, "\n\n\n") {
+			t.Errorf("%s: unexpected blank lines: %q", name, body)
+		}
+	}
+	_, body, _ := Message("issued", WithContact(map[string]string{"App": "x"}, "support@example.com", ""))
+	if !strings.HasSuffix(body, "\n--\nПоддержка: support@example.com\n") || strings.Contains(body, "Seller") {
+		t.Errorf("%q", body)
+	}
+	_, body, _ = Message("issued", WithContact(map[string]string{"App": "x"}, "", "Seller Name"))
+	if !strings.HasSuffix(body, "\n--\nSeller Name\n") || strings.Contains(body, "Поддержка") {
+		t.Errorf("%q", body)
+	}
+	if out["Support"] != "support@example.com" || out["Seller"] != "Seller Name" {
+		t.Errorf("unexpected contact keys: %v", out)
+	}
+}
+
+func TestEmptyContactKeepsMessage(t *testing.T) {
+	// Without contact data the output is byte-identical to the golden files
+	// (TestGoldenMessages); here the helper must add nothing.
+	data := map[string]string{"App": "Example App"}
+	a, b := WithContact(data, "", ""), data
+	if len(a) != len(b) {
+		t.Fatal("empty contact must not add keys")
+	}
+	_, body, _ := Message("issued", a)
+	if strings.Contains(body, "--") {
+		t.Fatal(body)
+	}
+}

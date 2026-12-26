@@ -4,13 +4,13 @@ info:
   version: "1"
   description: >
     Protocol version 1. See README.md in this directory for the lifecycle and token rules.
-    Web pages (/f, /c, /paid, /open) and the YooKassa webhook are not part of this contract.
+    Web pages (/f, /c, /paid, /open/{app_id}; /open is a fallback) and the YooKassa webhook are not part of this contract.
 servers:
   - url: https://license.example.com
 paths:
   /v1/health:
     get:
-      summary: Liveness and protocol version
+      summary: Liveness, database check and protocol version
       responses:
         "200":
           description: OK
@@ -22,6 +22,16 @@ paths:
                   ok: {type: boolean}
                   protocol: {type: integer}
               example: {ok: true, protocol: 1}
+        "503":
+          description: The server's database does not answer
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  protocol: {type: integer}
+              example: {ok: false, protocol: 1}
   /v1/pubkey:
     get:
       summary: Server signing public key

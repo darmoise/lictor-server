@@ -2,7 +2,8 @@
 
 This directory is the contract between the Lictor server and client libraries.
 The supported version is in [`VERSION`](VERSION) (a plain integer) and is returned by
-`GET /v1/health` as `protocol`. The server release tag (`vX.Y.Z`) and the protocol
+`GET /v1/health` as `protocol`. That endpoint answers `200` while the server's database works and
+`503` (with `ok: false` and the same `protocol`) when it does not. The server release tag (`vX.Y.Z`) and the protocol
 version are independent: `VERSION` grows only on incompatible protocol changes.
 
 Files: [`openapi.yaml`](openapi.yaml) (JSON API), [`test-vectors.json`](test-vectors.json)
@@ -55,7 +56,9 @@ to verify tokens (the token itself is always signed with Ed25519 by the server).
    activation code `XXXX-XXXX`. If the claim did not complete, the user types it into the app and the
    app calls `POST /v1/activate_code`. The code is single-use and valid for 24 hours.
 5. **Deep link.** The page's "Open the app" button is an Android App Link to
-   `https://<host>/open`. The link carries no secret; it only brings the user back to the app.
+   `https://<host>/open/<app_id>`, where `<app_id>` is the app id of the flow (lower case); every app
+   declares its own exact path. The plain `https://<host>/open` stays as a fallback page for older
+   manifests. The link carries no secret; it only brings the user back to the app.
 
 Flow states: `created`, `email_sent`, `confirmed`, `claimed`, `failed`, `denied`; a flow lives 24 hours.
 After a confirmed purchase or restore the code lives 24 hours from confirmation.
@@ -145,7 +148,12 @@ Verify in this order; stop at the first failure:
 The server public key comes from `GET /v1/pubkey` (`public_key` is standard base64 of the 32-byte
 key) and should be embedded in the app. `kid = hex(sha256(public_key)[:8])` identifies the key; it is
 returned next to tokens and by `/v1/pubkey`, never inside the payload. There is no key rotation in
-version 1.
+version 1: the server accepts exactly one signing key.
+
+**Changing the server signing key invalidates every issued token.** The public key is built into the
+client apps, so a key change needs a new client release with the new public key; after the server switches
+to the new key, users restore their purchase ("Restore purchase") to get a new token. Keep the private key
+separate from database backups: losing it forces such a change.
 
 ## Activation code
 
@@ -174,7 +182,7 @@ A client library copies this file and checks `protocol_version` against the vers
 
 The server serves small HTML pages (Russian text, no scripts, no external resources): `/f/<flow_id>`
 (e-mail and payment), `/c/<token>` (restore confirmation; the link opened from the e-mail changes
-nothing, only the button does), `/paid/<flow_id>/<secret>` (payment result), `/open` (App Link target)
+nothing, only the button does), `/paid/<flow_id>/<secret>` (payment result), `/open/<app_id>` (App Link target; `/open` is a fallback)
 and `/.well-known/assetlinks.json`. Their layout and texts may change without a protocol version bump.
 Clients must only know how to open `url` from `flow/start`.
 

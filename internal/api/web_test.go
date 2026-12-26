@@ -67,7 +67,7 @@ func TestCSRF(t *testing.T) {
 func TestWebHeaders(t *testing.T) {
 	h := newHarness(t, opts{})
 	flowID, _ := h.newFlow("buy")
-	for _, p := range []string{"/f/" + flowID, "/open", "/f/" + strings.Repeat("x", 22), "/nonexistent"} {
+	for _, p := range []string{"/f/" + flowID, "/open", "/open/app1", "/open/unknown", "/open/", "/f/" + strings.Repeat("x", 22), "/nonexistent"} {
 		rec := h.request("GET", p, nil, nil)
 		hd := rec.Header()
 		if hd.Get("Cache-Control") != "no-store" || hd.Get("Referrer-Policy") != "no-referrer" || hd.Get("X-Content-Type-Options") != "nosniff" {

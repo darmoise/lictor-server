@@ -227,11 +227,17 @@ func (h *harness) addLicense(email string, limit int) string {
 // newFlow calls /v1/flow/start and returns the flow id and the verifier.
 func (h *harness) newFlow(kind string) (flowID, verifier string) {
 	h.t.Helper()
+	return h.newFlowFor("app1", kind)
+}
+
+// newFlowFor is newFlow for the given app id.
+func (h *harness) newFlowFor(appID, kind string) (flowID, verifier string) {
+	h.t.Helper()
 	h.seq++
 	v := sha256.Sum256([]byte{byte(h.seq), byte(h.seq >> 8), 'v'})
 	verifier = token.B64(v[:])
 	ch := sha256.Sum256(v[:])
-	code, body := h.post("/v1/flow/start", map[string]string{"app_id": "app1", "kind": kind, "challenge": token.B64(ch[:]), "device_label": "Pixel 7"})
+	code, body := h.post("/v1/flow/start", map[string]string{"app_id": appID, "kind": kind, "challenge": token.B64(ch[:]), "device_label": "Pixel 7"})
 	if code != 201 {
 		h.t.Fatalf("flow/start: %d %v", code, body)
 	}
@@ -311,4 +317,31 @@ func renderedMail(t *testing.T, name string, data map[string]string) (subject, b
 		t.Fatal(err)
 	}
 	return
+}
+
+// addLicenseFor adds a license of the product of the given app.
+func (h *harness) addLicenseFor(email, appID string) string {
+	h.t.Helper()
+	app, _ := h.cfg.AppByID(appID)
+	id := store.NewID()
+	ok, err := h.st.InsertLicense(context.Background(), store.License{ID: id, Email: email, Product: app.Product, DeviceLimit: 3,
+		Source: "manual", SourceRef: store.NewID(), CreatedAt: h.now.Unix()})
+	if err != nil || !ok {
+		h.t.Fatal(ok, err)
+	}
+	return id
+}
+
+// restoreLinkFor posts the e-mail of an already started restore flow and returns the link of the mail.
+func (h *harness) restoreLinkFor(flowID, email string) (string, string, string) {
+	h.t.Helper()
+	before := len(h.mailer.all())
+	if code, body, _ := h.form("/f/"+flowID+"/email", url.Values{"email": {email}}, nil); code != 200 || !strings.Contains(body, `data-page="flow_sent"`) {
+		h.t.Fatalf("restore email: %d %s", code, body)
+	}
+	h.wait()
+	if len(h.mailer.all()) == before {
+		h.t.Fatal("no restore mail")
+	}
+	return flowID, "", strings.TrimPrefix(linkRe.FindString(h.lastMail().Body), publicURL)
 }

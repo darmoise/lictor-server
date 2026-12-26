@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+
+<title>Подтвердите восстановление</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+
+<section data-page="confirm" data-by-admin="false">
+<h1>Подтвердите восстановление</h1>
+
+<p>Вы сами нажали «Восстановить покупку» в приложении «Example App» на устройстве «<q class="label">Phone</q>» (название сообщило приложение) в <time>12:34</time>?</p>
+
+<form method="post" action="/c/x">
+<button type="submit" data-action="confirm">Да, это я</button>
+</form>
+<form method="post" action="/c/x/deny">
+<button type="submit" class="secondary" data-action="deny">Это не я</button>
+</form>
+</section>
+
+</main>
+</body>
+</html>

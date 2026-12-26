@@ -172,6 +172,29 @@ func (s *Store) FailFlow(ctx context.Context, id string) error {
 	return err
 }
 
+// PendingPayments returns buy flows that wait for a payment result: a payment
+// was created, the flow is not closed and not expired, and it was created after
+// sinceCreated. Newest first, at most limit rows. The rows are read completely
+// before the method returns, so the caller may make network calls afterwards.
+func (s *Store) PendingPayments(ctx context.Context, now, sinceCreated int64, limit int) ([]Flow, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+flowCols+` FROM flows
+		WHERE kind = 'buy' AND state = 'email_sent' AND payment_id IS NOT NULL AND payment_id <> ''
+		AND created_at > ? AND expires_at > ? ORDER BY created_at DESC LIMIT ?`, sinceCreated, now, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Flow
+	for rows.Next() {
+		f, err := scanFlow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
 // DenyRestore cancels a restore that was not claimed yet (waiting or already
 // confirmed): the flow becomes denied, its code and link are removed. It returns
 // the number of changed flows; 0 means the restore was already claimed or closed.

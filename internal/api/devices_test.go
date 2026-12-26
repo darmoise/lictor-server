@@ -1,7 +1,11 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -297,5 +301,48 @@ func TestBodyTooLarge(t *testing.T) {
 	big := `{"verifier":"` + string(make([]byte, 20000)) + `"}`
 	if c, _ := h.post("/v1/flow/claim", big); c != 400 {
 		t.Fatalf("got %d", c)
+	}
+}
+
+func TestHealthChecksDatabase(t *testing.T) {
+	var logs bytes.Buffer
+	h := newHarness(t, opts{logOut: &logs})
+	if c, b := h.do("GET", "/v1/health", nil, nil); c != 200 || b["ok"] != true {
+		t.Fatalf("%d %v", c, b)
+	}
+	h.st.Close()
+	// The result is cached for a few seconds.
+	if c, _ := h.do("GET", "/v1/health", nil, nil); c != 200 {
+		t.Fatalf("cached result expected, got %d", c)
+	}
+	h.now = h.now.Add(4 * time.Second)
+	c, b := h.do("GET", "/v1/health", nil, nil)
+	if c != 503 || b["ok"] != false || b["protocol"].(float64) != 1 {
+		t.Fatalf("%d %v", c, b)
+	}
+	if !strings.Contains(logs.String(), "level=ERROR") {
+		t.Fatal("a failed check must be logged")
+	}
+	if c, _ := h.do("GET", "/v1/health", nil, nil); c != 503 {
+		t.Fatalf("the failure is cached too: %d", c)
+	}
+}
+
+func TestHealthIgnoresClientCancel(t *testing.T) {
+	var logs bytes.Buffer
+	h := newHarness(t, opts{logOut: &logs})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodGet, "/v1/health", nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	h.srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("a cancelled client must not produce a failure: %d", rec.Code)
+	}
+	if c, b := h.do("GET", "/v1/health", nil, nil); c != 200 || b["ok"] != true {
+		t.Fatalf("%d %v", c, b)
+	}
+	if strings.Contains(logs.String(), "level=ERROR") {
+		t.Fatal("nothing must be logged as an error")
 	}
 }
