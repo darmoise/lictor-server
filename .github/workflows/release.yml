@@ -98,7 +98,14 @@ jobs:
           case "$TAG" in
             *-*) flags="--prerelease" ;;
           esac
-          # shellcheck disable=SC2086
-          gh release create "$TAG" $flags --repo "$GITHUB_REPOSITORY" --title "$TAG" \
-            --notes "Protocol version: $(cat ../protocol/VERSION). Verify downloads with SHA256SUMS; binaries need chmod +x after a manual download." \
-            lictor-linux-amd64 lictor-linux-arm64 bootstrap.sh compose.yaml .env.example SHA256SUMS
+          notes="Protocol version: $(cat ../protocol/VERSION). Verify downloads with SHA256SUMS; binaries need chmod +x after a manual download."
+          files="lictor-linux-amd64 lictor-linux-arm64 bootstrap.sh compose.yaml .env.example SHA256SUMS"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # The release already exists (for example it was created by hand): attach the files to it.
+            # shellcheck disable=SC2086
+            gh release upload "$TAG" $files --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --notes "$notes" --repo "$GITHUB_REPOSITORY"
+          else
+            # shellcheck disable=SC2086
+            gh release create "$TAG" $flags --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes "$notes" $files
+          fi
