@@ -122,10 +122,12 @@ func (f *fakeServer) serve(c net.Conn, mode string, cfg *tls.Config, rejectRcpt 
 			s.Data = b.String()
 			say("250 queued")
 		case up == "QUIT":
-			say("221 bye")
+			// Record the session before answering: the client returns as soon as it reads "221",
+			// and the test must already see the session then.
 			f.mu.Lock()
 			f.sessions = append(f.sessions, s)
 			f.mu.Unlock()
+			say("221 bye")
 			return
 		default:
 			say("250 ok")
