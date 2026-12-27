@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/darmoise/lictor-server/internal/config"
@@ -77,19 +78,40 @@ func (s *Server) tooManyPage(w http.ResponseWriter) {
 	s.statePage(w, http.StatusTooManyRequests, "toomany")
 }
 
-// originOK implements the CSRF check for web POSTs: a present Origin must match
-// the public URL and a present Sec-Fetch-Site must be same-origin or none.
+// originOK implements the CSRF check for web POSTs.
+//
+// Sec-Fetch-Site (compared case-insensitively, empty means absent) decides first:
+// "same-origin" and "none" go on to the Origin check, any other value (cross-site,
+// same-site, unknown) is rejected, so a sibling subdomain cannot post either.
+//
+// Origin is then accepted when it is absent, "null" or equal to the public URL.
+// The pages are served with Referrer-Policy: no-referrer, and browsers send
+// "Origin: null" on a same-origin form POST under that policy, so "null" must be
+// accepted; it is only reachable here when Sec-Fetch-Site is same-origin/none or
+// missing. The literal "null" is matched exactly (NULL and Null are mismatches),
+// unlike Sec-Fetch-Site, which is lower-cased. Requests with neither header are
+// accepted as before (non-browser clients).
+//
+// Residual risk: an old browser that sends no Sec-Fetch-Site and "Origin: null"
+// from a sandboxed or redirected context passes the check. Mitigations: flow ids
+// are unguessable and POSTs are rate limited.
 func (s *Server) originOK(r *http.Request) bool {
-	if o := r.Header.Get("Origin"); o != "" {
-		u, err := url.Parse(o)
-		if err != nil || u.Host == "" || config.OriginOf(u) != s.Cfg.PublicURL {
-			return false
-		}
-	}
-	if sf := r.Header.Get("Sec-Fetch-Site"); sf != "" && sf != "same-origin" && sf != "none" {
+	switch strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))) {
+	case "same-origin", "none", "":
+		return s.originMatches(r.Header.Get("Origin"))
+	default:
 		return false
 	}
-	return true
+}
+
+// originMatches reports whether an Origin header value is acceptable: empty,
+// exactly "null", or an origin equal to the public URL.
+func (s *Server) originMatches(o string) bool {
+	if o == "" || o == "null" {
+		return true
+	}
+	u, err := url.Parse(o)
+	return err == nil && u.Host != "" && config.OriginOf(u) == s.Cfg.PublicURL
 }
 
 // formPost runs the common checks of web POSTs and parses the form. limitName

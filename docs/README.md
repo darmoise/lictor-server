@@ -146,7 +146,7 @@ required value is missing or still `CHANGE_ME`, and names the keys (never the va
 |---|---|---|---|
 | `LICTOR_SIGNING_KEY` | yes | | Standard base64 of a 32-byte Ed25519 seed (`lictor keygen`). |
 | `LICTOR_CODE_HMAC_KEY` | yes | | Server HMAC key (16+ characters); signs the payment return secret. |
-| `LICTOR_PUBLIC_URL` | yes | | Base `https://` URL of this server without a path, for example `https://license.example.com`. Used for links in e-mails, the payment return URL and the Origin check. |
+| `LICTOR_PUBLIC_URL` | yes | | Base `https://` URL of this server without a path, for example `https://license.example.com`. Used for links in e-mails, the payment return URL and the CSRF check of web forms: `Sec-Fetch-Site` must be `same-origin` or `none` when sent (`cross-site` and `same-site` are rejected), and `Origin` must be absent, `null` or equal to this URL. |
 | `LICTOR_APPS` | yes | | JSON array of apps, see "Apps". |
 | `LICTOR_TZ` | no | `UTC` | IANA time zone for times shown on web pages. |
 | `LICTOR_PRODUCTS` | yes | | `id:price:currency:description;...`, for example `premium:100.00:RUB:Premium license`. Product ids use `A-Z a-z 0-9 _ . -`. |
@@ -613,6 +613,7 @@ test message with `lictor issue` after configuring SMTP.
 
 ## Limits and notes
 
+- The web pages are sent with `Referrer-Policy: no-referrer`, so browsers post their own forms with `Origin: null`; the CSRF check accepts it. A request with neither `Sec-Fetch-Site` nor `Origin` is also accepted (non-browser clients). Residual risk: an old browser without `Sec-Fetch-Site` that sends `Origin: null` from a sandboxed context passes the check; unguessable flow ids and the per-IP limits on form posts limit the damage.
 - One process only. SQLite and in-memory rate limits do not support running several replicas.
 - Time is UTC, stored as unix seconds. Rate limits and unsent e-mails do not survive a restart.
 - A failed e-mail is only logged; the buyer can still use the activation code shown on the payment page or restore the purchase.
